@@ -7,10 +7,6 @@
 
 Official PyTorch implementation of **"GDF-Net: Gated Residual Decoupling and Mask-Guided Feedback for Medical Image Segmentation"**.
 
-**Authors:** **Ho-Nam Nguyen**<sup>1</sup> ([ORCID](https://orcid.org/0009-0006-1062-8098), `nhnam2428@clc.fitus.edu.vn`), **Minh Nhat Trinh**<sup>2</sup> (`ntminh@ualg.pt`), **Quan V. Dang**<sup>3</sup> (`quandv@fullstackdatascience.com`)
-
-<sup>1</sup>Faculty of Information Technology, University of Science, Vietnam · <sup>2</sup>Quantitative Bio-imaging Lab, CCMAR/CIMAR-LA, Universidade do Algarve, Portugal · <sup>3</sup>FSDS Research Lab, Full Stack Data Science
-
 ![GDF-Net Architecture Overview](assets/fig1_gdfnet_architecture.png)
 
 ---
