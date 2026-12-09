@@ -35,7 +35,7 @@ python scripts/download_weights.py --out-dir ./checkpoints --download-kaggle --v
 | `GDFNet_ISIC2018_Base_M1_ConvFormerS18_300ep_best.pth` | ISIC-2018 | Base ($M_1$ teacher) |
 | `GDFNet_ISIC2018_Teacher_M2_LLRD_MultiScale_best.pth` | ISIC-2018 | $M_2$ multi-scale LLRD teacher |
 | `GDFNet_ISIC2018_Soup_M1_M4_WiSE_best.pth` | ISIC-2018 | Weight soup ($0.70 M_1 + 0.30 M_4$) |
-| `GDFNet_ISIC2018_RealTime_Distilled_Student_best.pth` | ISIC-2018 | Real-time distilled student |
+| `GDFNet_ISIC2018_RealTime_Distilled_Student_best.pth` | ISIC-2018 | Distilled student (single-pass) |
 | `GDFNet_CVC_ClinicDB_ConvFormerS18_best.pth` | CVC-ClinicDB | Base |
 | `GDFNet_Kvasir_SEG_ConvFormerS18_best.pth` | Kvasir-SEG | Base |
 | `GDFNet_DSB2018_ConvFormerS18_best.pth` | DSB-2018 | Base |
@@ -50,15 +50,15 @@ All six new 300-epoch leave-one-out ablation checkpoints (`ConvFormer-S18` backb
 kaggle datasets download -d trnminh0108/gdfnet-isic2018-ablation-checkpoints -p ./checkpoints/ablation --unzip
 ```
 
-| Configuration | Params | GFLOPs | Test Dice | Test mIoU | HD95 (px) | ASD (px) | Low-IoU ($J<0.65$) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 1. Baseline (S18 + MSCAM) | 25.99M | 38.04 | 0.9039 | 0.8378 | 25.04 | 9.13 | 83 |
-| 2. + MS-FDF | 28.15M | 40.02 | **0.9064** | **0.8431** | 24.10 | 8.85 | 88 |
-| 3. + LGAG (feature only) | 27.34M | 41.11 | 0.8930 | 0.8233 | 26.52 | 10.25 | 103 |
-| 4. + MS-FDF + LGAG (no mask) | 29.50M | 43.09 | 0.8948 | 0.8231 | 25.75 | 10.02 | 98 |
-| 5. Mask-guided, `.detach()` | 29.50M | 43.09 | 0.9009 | 0.8340 | 22.99 | 9.16 | 92 |
-| 6. Plain multi-scale control | 29.50M | 43.09 | 0.8984 | 0.8319 | 25.29 | 9.71 | 85 |
-| 7. **GDF-Net (Base, full)** | 29.50M | 43.09 | 0.9017 | 0.8332 | **22.51** | **8.84** | **83** |
+| Configuration | Params | GFLOPs | Test Dice | Test mIoU | Recall | Precision | HD95 (px) | ASD (px) | Low-IoU ($J<0.65$) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1. Baseline (S18 + MSCAM) | 26.0M | 38.0 | 90.39% | 83.78% | 94.90% | 88.20% | 25.04 | 9.13 | **83** |
+| 2. + MS-FDF | 28.2M | 40.0 | **90.64%** | **84.31%** | 94.83% | 88.87% | 24.10 | 8.85 | 88 |
+| 3. + LGAG (feature only) | 27.3M | 41.1 | 89.30% | 82.33% | 96.07% | 85.73% | 26.52 | 10.25 | 103 |
+| 4. + MS-FDF + LGAG (no mask) | 29.5M | 43.1 | 89.48% | 82.31% | **96.17%** | 85.78% | 25.75 | 10.02 | 98 |
+| 5. Mask-guided, `.detach()` | 29.5M | 43.1 | 90.09% | 83.40% | 92.03% | **90.84%** | 22.99 | 9.16 | 92 |
+| 6. Plain multi-scale control | 29.5M | 43.1 | 89.84% | 83.19% | 95.41% | 87.33% | 25.29 | 9.71 | 85 |
+| 7. **GDF-Net (Base, full)** | 29.5M | 43.1 | 90.17% | 83.32% | 94.55% | 88.38% | **22.51** | **8.84** | **83** |
 
 Full per-metric summaries and Holm-Bonferroni corrected paired $t$-test / Wilcoxon signed-rank results against GDF-Net (Base, full) are saved in [`results/ablation_convformer_s18_configurations.csv`](results/ablation_convformer_s18_configurations.csv) and [`results/ablation_paired_tests_vs_m1.csv`](results/ablation_paired_tests_vs_m1.csv).
 
@@ -218,7 +218,7 @@ python scripts/run_ablation_suite.py --mode profile
 #     (AdamW encoder 1e-4 / decoder 3e-4, wd 2e-4, warm restarts T_0=50, T_mult=2, DropPath 0.2, EMA 0.999, 300 epochs, B=16)
 python scripts/train_base.py   --train-img ./data/ISIC-2018/ISIC2018_Task1-2_Training_Input --train-gt ./data/ISIC-2018/ISIC2018_Task1_Training_GroundTruth   --val-img ./data/ISIC-2018/ISIC2018_Task1-2_Validation_Input --val-gt ./data/ISIC-2018/ISIC2018_Task1_Validation_GroundTruth   --out-dir ./checkpoints/base
 
-# 4c. Train one leave-one-out configuration (Table 3, Panel A) with the same protocol
+# 4c. Train one leave-one-out configuration (Table 4) with the same protocol
 python scripts/train_base.py <same data arguments> --ablation cfg1_baseline --out-dir ./checkpoints/cfg1
 
 # 5. Run Statistical Significance Tests (Paired t-test, Wilcoxon, Holm-Bonferroni) & Benchmark Summaries
@@ -236,7 +236,7 @@ python scripts/profile_hardware.py --resolutions 256 384 512 768
 ```bibtex
 @inproceedings{nguyen2027gdfnet,
   title     = {{GDF-Net}: Gated Residual Decoupling and Mask-Guided Feedback for Medical Image Segmentation},
-  author    = {Nguyen, Ho-Nam},
+  author    = {Nguyen, Ho-Nam and Trinh, Minh Nhat and Dang, Quan V.},
   booktitle = {Medical Imaging with Deep Learning (MIDL)},
   year      = {2027}
 }
