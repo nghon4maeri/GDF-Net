@@ -3,9 +3,13 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.6.0%2Bcu124-EE4C2C.svg)](https://pytorch.org/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Venue](https://img.shields.io/badge/MIDL-2027-1B4F72.svg)](#6-citation)
+[![Venue](https://img.shields.io/badge/MIDL-2027-1B4F72.svg)](#7-citation)
 
 Official PyTorch implementation of **"GDF-Net: Gated Residual Decoupling and Mask-Guided Feedback for Medical Image Segmentation"**.
+
+**Authors:** **Ho-Nam Nguyen**$^{1}$ ([ORCID](https://orcid.org/0009-0006-1062-8098), `nhnam2428@clc.fitus.edu.vn`), **Minh Nhat Trinh**$^{2}$ (`ntminh@ualg.pt`), **Quan V. Dang**$^{3}$ (`quandv@fullstackdatascience.com`)
+
+$^{1}$Faculty of Information Technology, University of Science, Vietnam · $^{2}$Quantitative Bio-imaging Lab, CCMAR/CIMAR-LA, Universidade do Algarve, Portugal · $^{3}$FSDS Research Lab, Full Stack Data Science
 
 ![GDF-Net Architecture Overview](assets/fig1_gdfnet_architecture.png)
 
@@ -13,16 +17,97 @@ Official PyTorch implementation of **"GDF-Net: Gated Residual Decoupling and Mas
 
 ## Table of Contents
 
-1. [Pretrained Weights](#1-pretrained-weights)
-2. [Repository Structure](#2-repository-structure)
-3. [Datasets: Descriptions, Deterministic Splits & Download Guide](#3-datasets-descriptions-deterministic-splits--download-guide)
-4. [Results: Visualizations & Qualitative Samples](#4-results-visualizations--qualitative-samples)
-5. [Quick Start: Installation, Training, Ablation & Statistical Testing](#5-quick-start-installation-training-ablation--statistical-testing)
-6. [Citation](#6-citation)
+1. [Architecture & Mathematical Formulations](#1-architecture--mathematical-formulations)
+2. [Pretrained Weights](#2-pretrained-weights)
+3. [Repository Structure](#3-repository-structure)
+4. [Datasets: Descriptions, Deterministic Splits & Download Guide](#4-datasets-descriptions-deterministic-splits--download-guide)
+5. [Results: Visualizations & Qualitative Samples](#5-results-visualizations--qualitative-samples)
+6. [Quick Start: Installation, Training, Ablation & Statistical Testing](#6-quick-start-installation-training-ablation--statistical-testing)
+7. [Citation](#7-citation)
 
 ---
 
-## 1. Pretrained Weights
+## 1. Architecture & Mathematical Formulations
+
+GDF-Net uses a hierarchical pure-convolutional **ConvFormer-S18** encoder ($\mathbf{E}_1$–$\mathbf{E}_4$ at strides $\{4,8,16,32\}$ with channels $\{64,128,320,512\}$) paired with a cascaded **MSCAM** decoder ($\mathbf{D}_4$–$\mathbf{D}_1$). Its primary architectural contribution lies in two skip-pathway modules (**MS-FDF** and **Mask-Guided LGAG**), complemented by training-free **Scale-Anchored Bi-ALT** at inference.
+
+### 1.1 Multi-Scale Feature Decoupling Filter (MS-FDF)
+
+![MS-FDF Block Diagram](assets/fig2_ms_fdf_module.png)
+
+MS-FDF refines each encoder skip tensor $\mathbf{E}_i$ by subtracting a learned multi-scale structural core $\mathbf{x}_{\text{low}}$ from the raw feature map, isolating high-gradient edge/artifact residuals $\mathbf{x}_{\text{high}}$ for soft gating before residual fusion:
+
+$$
+\mathbf{L}_{\text{cat}} = \big[\text{DWConv}_{1\times 1}(\mathbf{E}_i) \;\|\; \text{DWConv}_{3\times 3}(\mathbf{E}_i) \;\|\; \text{DWConv}_{5\times 5}(\mathbf{E}_i)\big]
+$$
+
+$$
+\mathbf{x}_{\text{low}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}(\mathbf{L}_{\text{cat}})\right)\right), \qquad
+\mathbf{x}_{\text{high}} = \mathbf{E}_i - \mathbf{x}_{\text{low}}
+$$
+
+$$
+\boldsymbol{\beta} = \sigma\!\left(W_{\text{gate}}(\mathbf{x}_{\text{low}})\right), \qquad
+\mathbf{x}_{\text{filt}} = \mathbf{x}_{\text{high}} \odot \boldsymbol{\beta}, \qquad
+\tilde{\mathbf{E}}_i = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{x}_{\text{low}} \,\|\, \mathbf{x}_{\text{filt}}]\right)\right)\right) + \mathbf{E}_i
+$$
+
+where $W_{\text{gate}}$ is a $\text{Conv}_{1\times 1}\text{--ReLU--DWConv}_{3\times 3}\text{--ReLU--Conv}_{1\times 1}$ bottleneck and $\sigma(\cdot)$ is the sigmoid function.
+
+### 1.2 Mask-Guided Local-Global Attention Gate (Mask-Guided LGAG)
+
+![Mask-Guided LGAG Block Diagram](assets/fig3_lgag_module.png)
+
+For skip stages $i \in \{1, 2, 3\}$, Mask-Guided LGAG conditions dilated skip gating on both the upsampled decoder feature $\mathbf{D}_{i+1}$ and the upsampled auxiliary mask prior $\mathbf{M}_{i+1} = \sigma(\mathbf{Z}_{i+1})$ within a single forward pass:
+
+$$
+\mathbf{G} = \text{BN}\!\left(\text{Conv}_{1\times 1}\!\left(\text{Up}_{\times 2}(\mathbf{D}_{i+1})\right)\right), \qquad
+\mathbf{F}_{\text{sg}} = \tilde{\mathbf{E}}_i + \mathbf{G}, \qquad
+\mathbf{M}_{\text{up}} = \text{Up}_{\times 2}(\mathbf{M}_{i+1})
+$$
+
+$$
+\mathbf{X}_{\text{mid}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{F}_{\text{sg}} \,\|\, \mathbf{M}_{\text{up}}]\right)\right)\right), \qquad
+\mathbf{K}_{\text{sum}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{DWConv}_{d=1}(\mathbf{X}_{\text{mid}}) + \text{DWConv}_{d=2}(\mathbf{X}_{\text{mid}})\right)\right)
+$$
+
+$$
+\boldsymbol{\alpha} = \sigma\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}(\mathbf{K}_{\text{sum}})\right)\right), \qquad
+\mathbf{S}_i = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{3\times 3}\!\left(\tilde{\mathbf{E}}_i \odot \boldsymbol{\alpha}\right)\right)\right)
+$$
+
+### 1.3 Scale-Anchored Bi-Parametric Adaptive Thresholding (Bi-ALT)
+
+![Scale-Anchored Bi-ALT Block Diagram](assets/fig4_bi_alt_module.png)
+
+Given the predicted probability map $\mathbf{P} = \sigma(\mathbf{Z}) \in [0, 1]^{H \times W}$ and a validation-calibrated base cutoff $T_{\text{base}}$, Bi-ALT anchors three probe thresholds and computes two image-level morphological statistics—the **Boundary Ambiguity Ratio** $\rho$ and the **Intermediate Foreground Fraction** $a_{\text{mid}}$:
+
+$$
+t_{\text{low}} = \text{clip}(T_{\text{base}} - 0.39, 0.25, 0.65), \qquad
+t_{\text{mid}} = \text{clip}(T_{\text{base}} - 0.24, 0.35, 0.75), \qquad
+t_{\text{high}} = \text{clip}(T_{\text{base}} + 0.01, 0.55, 0.93)
+$$
+
+$$
+\rho = \frac{A_{\text{low}} + \epsilon}{A_{\text{high}} + \epsilon}, \qquad
+a_{\text{mid}} = \frac{A_{\text{mid}}}{H \cdot W}, \qquad
+\text{where } A_c = \sum_{u,v} \mathbb{I}\!\left(\mathbf{P}(u,v) > t_c\right)
+$$
+
+Each image is then binarized via $\hat{\mathbf{Y}} = \mathbb{I}(\mathbf{P} \ge T_i)$ using the per-image threshold $T_i$:
+
+$$
+T_i =
+\begin{cases}
+\text{clip}(T_{\text{base}} - 0.18,\; 0.45,\; 0.94), & \text{if } \rho > 1.65 \text{ or } a_{\text{mid}} > 0.45 \quad (\text{diffuse / large lesion}) \\
+\text{clip}(T_{\text{base}} - 0.06,\; 0.45,\; 0.94), & \text{else if } \rho > 1.32 \text{ or } a_{\text{mid}} > 0.28 \quad (\text{transitional}) \\
+\text{clip}(T_{\text{base}},\; 0.45,\; 0.94), & \text{otherwise} \quad (\text{crisp boundary})
+\end{cases}
+$$
+
+---
+
+## 2. Pretrained Weights
 
 All released checkpoints are standard PyTorch `.pth` state dicts (`29,503,181` parameters, `534` keys). Download them via the Kaggle CLI and verify that each one loads into `GDFNet` with `strict=True`:
 
@@ -64,7 +149,7 @@ Full per-metric summaries and Holm-Bonferroni corrected paired $t$-test / Wilcox
 
 ---
 
-## 2. Repository Structure
+## 3. Repository Structure
 
 ```text
 GDF-Net_GitHub_Release/
@@ -80,9 +165,9 @@ GDF-Net_GitHub_Release/
 
 ---
 
-## 3. Datasets: Descriptions, Deterministic Splits & Download Guide
+## 4. Datasets: Descriptions, Deterministic Splits & Download Guide
 
-### 3.1 Overview of Evaluated Datasets
+### 4.1 Overview of Evaluated Datasets
 
 | Dataset | Clinical Modality | Target | Total Scans | Train / Val / Test Split | Resolution | Key Clinical Challenges |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -94,7 +179,7 @@ GDF-Net_GitHub_Release/
 | **CHASE-DB1** | Retinal Fundus | Retinal Vessels | `28` | `20` / `4` / `4` | $768 \times 768$ | Thin 1–2 px capillary bifurcations |
 | **DRIVE** | Retinal Fundus | Retinal Vessels | `20` | `12` / `2` / `6` | $576 \times 576$ | Low-contrast peripheral vessel branches |
 
-### 3.2 How to Download All Datasets
+### 4.2 How to Download All Datasets
 
 #### Option A: Automated CLI Script (Recommended)
 
@@ -135,7 +220,7 @@ kaggle datasets download -d khoongweihao/chasedb1 -p ./data/CHASE_DB1 --unzip
 kaggle datasets download -d andrewmvd/drive-digital-retinal-images-for-vessel-extraction -p ./data/DRIVE --unzip
 ```
 
-### 3.3 Dataset Descriptions & Representative Samples (1 Sample per Dataset)
+### 4.3 Dataset Descriptions & Representative Samples (1 Sample per Dataset)
 
 #### 1. ISIC-2018 (Dermoscopy Skin Lesion Segmentation)
 - **Description:** `3,694` dermoscopy scans across official splits of `2,594` train, `100` validation, and `1,000` test images ($384 \times 384$), featuring fuzzy borders, hair artifacts, and wide lesion scale variation.
@@ -166,19 +251,19 @@ kaggle datasets download -d andrewmvd/drive-digital-retinal-images-for-vessel-ex
 
 ---
 
-## 4. Results: Visualizations & Qualitative Samples
+## 5. Results: Visualizations & Qualitative Samples
 
-Full quantitative results (Dice, mIoU, HD95, ASD, BF2 and significance tests) are reported in the paper; the verified per-run summaries are provided as CSV files in [`results/`](results/) and can be regenerated with the commands in [Section 5](#5-quick-start-installation-training-ablation--statistical-testing).
+Full quantitative results (Dice, mIoU, Recall, Precision, HD95, ASD, BF2 and significance tests) are reported in the paper; the verified per-run summaries are provided as CSV files in [`results/`](results/) and can be regenerated with the commands in [Section 6](#6-quick-start-installation-training-ablation--statistical-testing).
 
-### 4.1 Mechanistic Feature Visualization (MS-FDF & Mask-Guided LGAG)
+### 5.1 Mechanistic Feature Visualization (MS-FDF & Mask-Guided LGAG)
 
 ![MS-FDF and Mask-Guided LGAG Feature Visualization](assets/fig_msfdf_lgag_visualization.png)
 
-### 4.2 Consolidated Qualitative Segmentation Results
+### 5.2 Consolidated Qualitative Segmentation Results
 
 ![Consolidated 4-Dataset Qualitative Comparison](assets/fig5_qualitative_4datasets.png)
 
-### 4.3 Qualitative Segmentation Results (1 Sample Result per Dataset)
+### 5.3 Qualitative Segmentation Results (1 Sample Result per Dataset)
 
 #### 1. ISIC-2018 (Dermoscopy)
 ![ISIC-2018 Result Sample](assets/result_sample_isic2018.png)
@@ -199,7 +284,7 @@ Full quantitative results (Dice, mIoU, HD95, ASD, BF2 and significance tests) ar
 
 ---
 
-## 5. Quick Start: Installation, Training, Ablation & Statistical Testing
+## 6. Quick Start: Installation, Training, Ablation & Statistical Testing
 
 ```bash
 # 1. Install pinned dependencies (or create Conda env via environment.yml)
@@ -231,7 +316,7 @@ python scripts/profile_hardware.py --resolutions 256 384 512 768
 
 ---
 
-## 6. Citation
+## 7. Citation
 
 ```bibtex
 @inproceedings{nguyen2027gdfnet,
