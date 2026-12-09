@@ -35,24 +35,24 @@ GDF-Net uses a hierarchical pure-convolutional **ConvFormer-S18** encoder ($\mat
 
 ![MS-FDF Block Diagram](assets/fig2_ms_fdf_module.png)
 
-MS-FDF refines each encoder skip tensor $\mathbf{E}_i$ by subtracting a learned multi-scale structural core $\mathbf{x}_{\text{low}}$ from the raw feature map, isolating high-gradient edge/artifact residuals $\mathbf{x}_{\text{high}}$ for soft gating before residual fusion:
+Across encoder stages $i \in \{1, 2, 3, 4\}$, MS-FDF refines each feature tensor $\mathbf{E}_i$ by subtracting a learned multi-scale structural core $\mathbf{x}_{\text{low}}$ from the raw feature map, isolating high-gradient edge/artifact residuals $\mathbf{x}_{\text{high}}$ for soft gating before residual fusion:
 
-$$
-\mathbf{L}_{\text{cat}} = \big[\text{DWConv}_{1\times 1}(\mathbf{E}_i) \;\|\; \text{DWConv}_{3\times 3}(\mathbf{E}_i) \;\|\; \text{DWConv}_{5\times 5}(\mathbf{E}_i)\big]
-$$
+```math
+\mathbf{L}_{\text{cat}} = \big[\text{DWConv}_{1\times 1}(\mathbf{E}_i) \;\Vert\; \text{DWConv}_{3\times 3}(\mathbf{E}_i) \;\Vert\; \text{DWConv}_{5\times 5}(\mathbf{E}_i)\big]
+```
 
-$$
+```math
 \mathbf{x}_{\text{low}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}(\mathbf{L}_{\text{cat}})\right)\right), \qquad
 \mathbf{x}_{\text{high}} = \mathbf{E}_i - \mathbf{x}_{\text{low}}
-$$
+```
 
-$$
+```math
 \boldsymbol{\beta} = \sigma\!\left(W_{\text{gate}}(\mathbf{x}_{\text{low}})\right), \qquad
 \mathbf{x}_{\text{filt}} = \mathbf{x}_{\text{high}} \odot \boldsymbol{\beta}, \qquad
-\tilde{\mathbf{E}}_i = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{x}_{\text{low}} \,\|\, \mathbf{x}_{\text{filt}}]\right)\right)\right) + \mathbf{E}_i
-$$
+\tilde{\mathbf{E}}_i = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{x}_{\text{low}} \,\Vert\, \mathbf{x}_{\text{filt}}]\right)\right)\right) + \mathbf{E}_i
+```
 
-where $W_{\text{gate}}$ is a $\text{Conv}_{1\times 1}\text{--ReLU--DWConv}_{3\times 3}\text{--ReLU--Conv}_{1\times 1}$ bottleneck and $\sigma(\cdot)$ is the sigmoid function.
+where $W_{\text{gate}}$ is a $\text{Conv}_{1\times 1} \to \text{BN} \to \text{ReLU} \to \text{DWConv}_{3\times 3} \to \text{BN} \to \text{ReLU} \to \text{Conv}_{1\times 1}$ bottleneck and $\sigma(\cdot)$ is the sigmoid function.
 
 ### 1.2 Mask-Guided Local-Global Attention Gate (Mask-Guided LGAG)
 
@@ -60,21 +60,21 @@ where $W_{\text{gate}}$ is a $\text{Conv}_{1\times 1}\text{--ReLU--DWConv}_{3\ti
 
 For skip stages $i \in \{1, 2, 3\}$, Mask-Guided LGAG conditions dilated skip gating on both the upsampled decoder feature $\mathbf{D}_{i+1}$ and the upsampled auxiliary mask prior $\mathbf{M}_{i+1} = \sigma(\mathbf{Z}_{i+1})$ within a single forward pass:
 
-$$
+```math
 \mathbf{G} = \text{BN}\!\left(\text{Conv}_{1\times 1}\!\left(\text{Up}_{\times 2}(\mathbf{D}_{i+1})\right)\right), \qquad
 \mathbf{F}_{\text{sg}} = \tilde{\mathbf{E}}_i + \mathbf{G}, \qquad
 \mathbf{M}_{\text{up}} = \text{Up}_{\times 2}(\mathbf{M}_{i+1})
-$$
+```
 
-$$
-\mathbf{X}_{\text{mid}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{F}_{\text{sg}} \,\|\, \mathbf{M}_{\text{up}}]\right)\right)\right), \qquad
-\mathbf{K}_{\text{sum}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{DWConv}_{d=1}(\mathbf{X}_{\text{mid}}) + \text{DWConv}_{d=2}(\mathbf{X}_{\text{mid}})\right)\right)
-$$
+```math
+\mathbf{X}_{\text{mid}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}\!\left([\mathbf{F}_{\text{sg}} \,\Vert\, \mathbf{M}_{\text{up}}]\right)\right)\right), \qquad
+\mathbf{K}_{\text{sum}} = \text{ReLU}\!\left(\text{BN}\!\left(\text{DWConv}_{3\times 3,\, d=1}(\mathbf{X}_{\text{mid}}) + \text{DWConv}_{3\times 3,\, d=2}(\mathbf{X}_{\text{mid}})\right)\right)
+```
 
-$$
+```math
 \boldsymbol{\alpha} = \sigma\!\left(\text{BN}\!\left(\text{Conv}_{1\times 1}(\mathbf{K}_{\text{sum}})\right)\right), \qquad
 \mathbf{S}_i = \text{ReLU}\!\left(\text{BN}\!\left(\text{Conv}_{3\times 3}\!\left(\tilde{\mathbf{E}}_i \odot \boldsymbol{\alpha}\right)\right)\right)
-$$
+```
 
 ### 1.3 Scale-Anchored Bi-Parametric Adaptive Thresholding (Bi-ALT)
 
@@ -82,28 +82,28 @@ $$
 
 Given the predicted probability map $\mathbf{P} = \sigma(\mathbf{Z}) \in [0, 1]^{H \times W}$ and a validation-calibrated base cutoff $T_{\text{base}}$, Bi-ALT anchors three probe thresholds and computes two image-level morphological statistics—the **Boundary Ambiguity Ratio** $\rho$ and the **Intermediate Foreground Fraction** $a_{\text{mid}}$:
 
-$$
-t_{\text{low}} = \text{clip}(T_{\text{base}} - 0.39, 0.25, 0.65), \qquad
-t_{\text{mid}} = \text{clip}(T_{\text{base}} - 0.24, 0.35, 0.75), \qquad
-t_{\text{high}} = \text{clip}(T_{\text{base}} + 0.01, 0.55, 0.93)
-$$
+```math
+t_{\text{low}} = \text{clip}(T_{\text{base}} - 0.39,\; 0.25,\; 0.65), \qquad
+t_{\text{mid}} = \text{clip}(T_{\text{base}} - 0.24,\; 0.35,\; 0.75), \qquad
+t_{\text{high}} = \text{clip}(T_{\text{base}} + 0.01,\; 0.55,\; 0.93)
+```
 
-$$
-\rho = \frac{A_{\text{low}} + \epsilon}{A_{\text{high}} + \epsilon}, \qquad
+```math
+\rho = \frac{A_{\text{low}}}{\max(A_{\text{high}},\; 1.0)}, \qquad
 a_{\text{mid}} = \frac{A_{\text{mid}}}{H \cdot W}, \qquad
 \text{where } A_c = \sum_{u,v} \mathbb{I}\!\left(\mathbf{P}(u,v) > t_c\right)
-$$
+```
 
-Each image is then binarized via $\hat{\mathbf{Y}} = \mathbb{I}(\mathbf{P} \ge T_i)$ using the per-image threshold $T_i$:
+where $\mathbb{I}(\cdot)$ is the indicator function. Each image is then binarized via $\hat{\mathbf{Y}} = \mathbb{I}(\mathbf{P} \ge T_i)$ using the per-image threshold $T_i$:
 
-$$
+```math
 T_i =
 \begin{cases}
-\text{clip}(T_{\text{base}} - 0.18,\; 0.45,\; 0.94), & \text{if } \rho > 1.65 \text{ or } a_{\text{mid}} > 0.45 \quad (\text{diffuse / large lesion}) \\
-\text{clip}(T_{\text{base}} - 0.06,\; 0.45,\; 0.94), & \text{else if } \rho > 1.32 \text{ or } a_{\text{mid}} > 0.28 \quad (\text{transitional}) \\
-\text{clip}(T_{\text{base}},\; 0.45,\; 0.94), & \text{otherwise} \quad (\text{crisp boundary})
+\max(0.45,\; T_{\text{base}} - 0.18), & \text{if } \rho > 1.65 \text{ or } a_{\text{mid}} > 0.45 \quad (\text{diffuse / large lesion}) \\
+\max(0.50,\; T_{\text{base}} - 0.06), & \text{else if } \rho > 1.32 \text{ or } a_{\text{mid}} > 0.28 \quad (\text{transitional}) \\
+\min(0.94,\; T_{\text{base}}), & \text{otherwise} \quad (\text{crisp boundary})
 \end{cases}
-$$
+```
 
 ### 1.4 Model Variants Overview
 
